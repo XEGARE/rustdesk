@@ -3243,6 +3243,28 @@ pub fn get_char_from_vk(vk: u32) -> Option<char> {
     get_char_from_unicode(get_unicode_from_vk(vk)?)
 }
 
+pub(crate) fn mobile_letter_scan_code(letter: u8) -> Option<u32> {
+    try_change_desktop();
+    unsafe {
+        let foreground_thread = GetWindowThreadProcessId(GetForegroundWindow(), null_mut());
+        if foreground_thread == 0 || GetKeyState(VK_CAPITAL) & 1 != 0 {
+            return None;
+        }
+        let layout = GetKeyboardLayout(foreground_thread);
+        let vk = VkKeyScanExW(letter.into(), layout);
+        // A nonzero high byte means typing this character requires modifiers.
+        if !(1..=0xff).contains(&vk)
+            || [vk as i32, VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN]
+                .into_iter()
+                .any(|key| GetAsyncKeyState(key) < 0)
+        {
+            return None;
+        }
+        let code = MapVirtualKeyExW(vk as u32, MAPVK_VK_TO_VSC, layout);
+        (code != 0).then_some(code)
+    }
+}
+
 pub fn get_char_from_unicode(unicode: u16) -> Option<char> {
     let buff = [unicode];
     if let Some(chr) = String::from_utf16(&buff[..1]).ok()?.chars().next() {

@@ -1582,13 +1582,40 @@ pub fn handle_key(evt: &KeyEvent) {
 
 #[cfg(windows)]
 pub(super) fn handle_mobile_key_press(mut evt: KeyEvent, mut inject: impl FnMut(&KeyEvent)) {
+    let hold = prepare_mobile_key_press(&mut evt, crate::platform::windows::mobile_letter_scan_code);
     evt.press = false;
     evt.down = true;
     inject(&evt);
     // Games polling keyboard state can miss taps that begin and end in the same frame.
-    std::thread::sleep(Duration::from_millis(35));
+    if hold {
+        std::thread::sleep(Duration::from_millis(35));
+    }
     evt.down = false;
     inject(&evt);
+}
+
+#[cfg(windows)]
+fn mobile_lowercase_letter(evt: &KeyEvent) -> Option<u8> {
+    let Some(key_event::Union::Chr(chr)) = evt.union else {
+        return None;
+    };
+    if !evt.modifiers.is_empty() {
+        return None;
+    }
+    u8::try_from(chr).ok().filter(u8::is_ascii_lowercase)
+}
+
+#[cfg(windows)]
+fn prepare_mobile_key_press(evt: &mut KeyEvent, scan_code: impl FnOnce(u8) -> Option<u32>) -> bool {
+    let Some(letter) = mobile_lowercase_letter(evt) else {
+        return true;
+    };
+    let Some(code) = scan_code(letter) else {
+        return false;
+    };
+    evt.mode = KeyboardMode::Map.into();
+    evt.set_chr(code);
+    true
 }
 
 #[cfg(all(test, windows))]
@@ -1610,6 +1637,24 @@ mod mobile_key_press_tests {
         assert_eq!((down.0, down.1, down.2), (ControlKey::Tab, true, false));
         assert_eq!((up.0, up.1, up.2), (ControlKey::Tab, false, false));
         assert!(up.3.duration_since(down.3) >= Duration::from_millis(35));
+    }
+
+    #[test]
+    fn mobile_t_uses_a_scan_code_when_available_and_falls_back_to_text() {
+        let mut evt = KeyEvent::new();
+        evt.press = true;
+        evt.set_chr('t' as u32);
+        assert!(is_legacy_key_stroke(&evt));
+        assert!(!prepare_mobile_key_press(&mut evt, |_| None));
+        assert_eq!(evt.mode.enum_value(), Ok(KeyboardMode::Legacy));
+        assert_eq!(evt.chr(), 't' as u32);
+
+        assert!(prepare_mobile_key_press(&mut evt, |letter| {
+            assert_eq!(letter, b't');
+            Some(0x14)
+        }));
+        assert_eq!(evt.mode.enum_value(), Ok(KeyboardMode::Map));
+        assert_eq!(evt.chr(), 0x14);
     }
 }
 
@@ -2514,7 +2559,9 @@ pub(super) fn is_legacy_key_stroke(evt: &KeyEvent) -> bool {
     is_legacy_mode(evt)
         && match evt.union {
             Some(key_event::Union::ControlKey(_)) => true,
-            Some(key_event::Union::Chr(_)) => has_hotkey_modifiers(evt),
+            Some(key_event::Union::Chr(_)) => {
+                has_hotkey_modifiers(evt) || mobile_lowercase_letter(evt).is_some()
+            }
             _ => false,
         }
 }
