@@ -726,6 +726,7 @@ pub mod server {
 
     #[tokio::main(flavor = "current_thread")]
     async fn run_ipc_client(ipc_token: String) {
+        use crate::input_service::{handle_key_, handle_mobile_key_press};
         use DataPortableService::*;
 
         let postfix = IPC_SUFFIX;
@@ -793,7 +794,16 @@ pub mod server {
                                     }
                                     Key(v) => {
                                         if let Ok(evt) = KeyEvent::parse_from_bytes(&v) {
-                                            crate::input_service::handle_key_(&evt);
+                                            if evt.press {
+                                                let result = tokio::task::spawn_blocking(move || {
+                                                    handle_mobile_key_press(evt, handle_key_);
+                                                }).await;
+                                                if let Err(err) = result {
+                                                    log::trace!("Could not simulate mobile key press: {}", err);
+                                                }
+                                            } else {
+                                                handle_key_(&evt);
+                                            }
                                         }
                                     }
                                     _ => {}
@@ -1570,6 +1580,16 @@ pub mod client {
             handle_key_(evt).ok();
         } else {
             crate::input_service::handle_key_(evt);
+        }
+    }
+
+    pub(crate) fn handle_mobile_key_press(evt: KeyEvent) {
+        if running() {
+            if let Err(err) = handle_key_(&evt) {
+                log::trace!("Could not forward mobile key press: {}", err);
+            }
+        } else {
+            crate::input_service::handle_mobile_key_press(evt, crate::input_service::handle_key_);
         }
     }
 

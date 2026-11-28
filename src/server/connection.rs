@@ -260,6 +260,8 @@ enum MessageInput {
     Mouse(InputMouse),
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     Key((KeyEvent, bool)),
+    #[cfg(windows)]
+    MobileKeyPress(KeyEvent),
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     Pointer((PointerDeviceEvent, i32)),
     BlockOn,
@@ -1319,6 +1321,11 @@ impl Connection {
                             msg.down = false;
                             handle_key(&msg);
                         }
+                    }
+                    #[cfg(windows)]
+                    MessageInput::MobileKeyPress(msg) => {
+                        CLICK_TIME.store(get_time(), Ordering::SeqCst);
+                        crate::portable_service::client::handle_mobile_key_press(msg);
                     }
                     MessageInput::Pointer((msg, id)) => {
                         handle_pointer(&msg, id);
@@ -2549,6 +2556,20 @@ impl Connection {
         self.tx_input.send(MessageInput::Key((msg, press))).ok();
     }
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    fn input_key_press(&self, msg: KeyEvent) {
+        #[cfg(windows)]
+        if matches!(self.lr.my_platform.as_str(), "Android" | "iOS")
+            && super::input_service::is_legacy_key_stroke(&msg)
+        {
+            if let Err(err) = self.tx_input.send(MessageInput::MobileKeyPress(msg)) {
+                log::trace!("Could not queue mobile key press: {}", err);
+            }
+            return;
+        }
+        self.input_key(msg, true);
+    }
+
     // Auto Login: the password and Return the client would otherwise type itself, typed only if a
     // check right before finds the logon or lock screen.
     #[cfg(any(target_os = "windows", target_os = "macos"))]
@@ -3457,7 +3478,7 @@ impl Connection {
                                     self.input_key(me, false);
                                 }
                                 _ => {
-                                    self.input_key(me, true);
+                                    self.input_key_press(me);
                                 }
                             }
                         } else {

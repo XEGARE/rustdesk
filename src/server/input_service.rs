@@ -1580,6 +1580,39 @@ pub fn handle_key(evt: &KeyEvent) {
     crate::portable_service::client::handle_key(evt);
 }
 
+#[cfg(windows)]
+pub(super) fn handle_mobile_key_press(mut evt: KeyEvent, mut inject: impl FnMut(&KeyEvent)) {
+    evt.press = false;
+    evt.down = true;
+    inject(&evt);
+    // Games polling keyboard state can miss taps that begin and end in the same frame.
+    std::thread::sleep(Duration::from_millis(35));
+    evt.down = false;
+    inject(&evt);
+}
+
+#[cfg(all(test, windows))]
+mod mobile_key_press_tests {
+    use super::*;
+
+    #[test]
+    fn mobile_tab_is_held_before_release() {
+        let mut evt = KeyEvent::new();
+        evt.press = true;
+        evt.set_control_key(ControlKey::Tab);
+        let mut events = Vec::new();
+        handle_mobile_key_press(evt, |evt| {
+            events.push((evt.control_key(), evt.down, evt.press, Instant::now()));
+        });
+        let [down, up] = events.as_slice() else {
+            panic!("Expected one key down and one key up");
+        };
+        assert_eq!((down.0, down.1, down.2), (ControlKey::Tab, true, false));
+        assert_eq!((up.0, up.1, up.2), (ControlKey::Tab, false, false));
+        assert!(up.3.duration_since(down.3) >= Duration::from_millis(35));
+    }
+}
+
 #[inline]
 #[cfg(target_os = "macos")]
 pub fn handle_key(evt: &KeyEvent) {
@@ -2474,6 +2507,16 @@ fn skip_led_sync_rdev_key(key: &RdevKey) -> bool {
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn is_legacy_mode(evt: &KeyEvent) -> bool {
     evt.mode.enum_value_or(KeyboardMode::Legacy) == KeyboardMode::Legacy
+}
+
+#[cfg(windows)]
+pub(super) fn is_legacy_key_stroke(evt: &KeyEvent) -> bool {
+    is_legacy_mode(evt)
+        && match evt.union {
+            Some(key_event::Union::ControlKey(_)) => true,
+            Some(key_event::Union::Chr(_)) => has_hotkey_modifiers(evt),
+            _ => false,
+        }
 }
 
 pub fn handle_key_(evt: &KeyEvent) {
