@@ -128,6 +128,13 @@ class ServerModel with ChangeNotifier {
 
   List<Client> get clients => _clients;
 
+  bool get canMinimizeCm {
+    final connected = _clients.where((client) => !client.disconnected);
+    return connected.isNotEmpty &&
+        connected
+            .every((client) => client.authorized && !client.incomingVoiceCall);
+  }
+
   final controller = ScrollController();
 
   WeakReference<FFI> parent;
@@ -523,7 +530,7 @@ class ServerModel with ChangeNotifier {
       if (_clients.isEmpty) {
         hideCmWindow();
       } else if (!hideCm) {
-        showCmWindow();
+        showCmWindow(minimize: isWindows && oldClientLenght == 0);
       }
     }
     if (_clients.length != oldClientLenght) {
@@ -567,7 +574,7 @@ class ServerModel with ChangeNotifier {
         tabController.remove(index_disconnected);
       }
       if (desktopType == DesktopType.cm && !hideCm) {
-        showCmWindow();
+        showCmWindow(minimize: isWindows && client.authorized);
       }
       scrollToBottom();
       notifyListeners();
@@ -585,15 +592,16 @@ class ServerModel with ChangeNotifier {
         closable: false,
         onTap: () {},
         page: desktop.buildConnectionCard(client)));
-    Future.delayed(Duration.zero, () async {
-      if (!hideCm) windowOnTop(null);
-    });
-    // Only do the hidden task when on Desktop.
-    if (client.authorized && isDesktop) {
-      cmHiddenTimer = Timer(const Duration(seconds: 3), () {
-        if (!hideCm) windowManager.minimize();
-        cmHiddenTimer = null;
+    if (!(isWindows && desktopType == DesktopType.cm && client.authorized)) {
+      Future.delayed(Duration.zero, () async {
+        if (!hideCm) windowOnTop(null);
       });
+      if (client.authorized && isDesktop) {
+        cmHiddenTimer = Timer(const Duration(seconds: 3), () {
+          if (!hideCm) windowManager.minimize();
+          cmHiddenTimer = null;
+        });
+      }
     }
     parent.target?.chatModel
         .updateConnIdOfKey(MessageKey(client.peerId, client.id));

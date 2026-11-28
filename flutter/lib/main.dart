@@ -303,7 +303,8 @@ void runConnectionManagerScreen() async {
 
 bool _isCmReadyToShow = false;
 
-showCmWindow({bool isStartup = false}) async {
+Future<void> showCmWindow(
+    {bool isStartup = false, bool minimize = false}) async {
   if (isStartup) {
     WindowOptions windowOptions = getHiddenTitleBarWindowOptions(
         size: kConnectionManagerWindowSizeClosedChat, alwaysOnTop: true);
@@ -311,14 +312,29 @@ showCmWindow({bool isStartup = false}) async {
     bind.mainHideDock();
     await Future.wait([
       windowManager.show(),
-      windowManager.focus(),
+      if (!isWindows || !gFFI.serverModel.canMinimizeCm) windowManager.focus(),
       windowManager.setOpacity(1)
     ]);
     // ensure initial window size to be changed
     await windowManager.setSizeAlignment(
         kConnectionManagerWindowSizeClosedChat, Alignment.topRight);
     _isCmReadyToShow = true;
+    if (isWindows && gFFI.serverModel.canMinimizeCm) {
+      await windowManager.minimize();
+    }
   } else if (_isCmReadyToShow) {
+    if (minimize && gFFI.serverModel.canMinimizeCm) {
+      if (await windowManager.getOpacity() != 1) {
+        await windowManager.setOpacity(1);
+      }
+      if (!await windowManager.isVisible()) {
+        await windowManager.show();
+      }
+      if (gFFI.serverModel.canMinimizeCm) {
+        await windowManager.minimize();
+      }
+      return;
+    }
     if (await windowManager.getOpacity() != 1) {
       await windowManager.setOpacity(1);
       await windowManager.focus();
