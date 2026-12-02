@@ -82,8 +82,17 @@ void ForceChildRefresh(HWND child) {
 
 }  // namespace
 
-FlutterWindow::FlutterWindow(const flutter::DartProject& project)
-    : project_(project) {}
+FlutterWindow::FlutterWindow(const flutter::DartProject& project,
+                             const std::wstring& connection_manager_app)
+    : project_(project),
+      connection_manager_property_(
+          connection_manager_app.empty()
+              ? L""
+              : L"RustDesk.ConnectionManager." + connection_manager_app),
+      connection_manager_tray_title_(
+          connection_manager_app.empty()
+              ? L""
+              : L"RustDesk.ConnectionManagerTray." + connection_manager_app) {}
 
 FlutterWindow::~FlutterWindow() {}
 
@@ -110,7 +119,7 @@ bool FlutterWindow::OnCreate() {
     &flutter::StandardMethodCodec::GetInstance());
 
   channel.SetMethodCallHandler(
-    [](const flutter::MethodCall<>& call, std::unique_ptr<flutter::MethodResult<>> result) {
+    [this](const flutter::MethodCall<>& call, std::unique_ptr<flutter::MethodResult<>> result) {
       if (call.method_name() == "bumpMouse") {
         auto arguments = call.arguments();
 
@@ -142,6 +151,11 @@ bool FlutterWindow::OnCreate() {
         bool succeeded = Win32Desktop::BumpMouse(dx, dy);
 
         result->Success(succeeded);
+      } else if (call.method_name() == "hideConnectionManagerToTray") {
+        result->Success(HideConnectionManagerToTray());
+      } else if (call.method_name() == "restoreConnectionManagerWithoutTray") {
+        RestoreConnectionManagerWithoutTray();
+        result->Success();
       }
     });
 
@@ -173,10 +187,34 @@ void FlutterWindow::OnDestroy() {
   Win32Window::OnDestroy();
 }
 
+bool FlutterWindow::HideConnectionManagerToTray() {
+  HWND hwnd = GetHandle();
+  if (connection_manager_property_.empty() ||
+      !FindWindowW(nullptr, connection_manager_tray_title_.c_str()) ||
+      !SetPropW(hwnd, connection_manager_property_.c_str(), hwnd)) {
+    return false;
+  }
+  ShowWindow(hwnd, SW_HIDE);
+  return true;
+}
+
+void FlutterWindow::RestoreConnectionManagerWithoutTray() {
+  HWND hwnd = GetHandle();
+  if (!connection_manager_property_.empty() &&
+      GetPropW(hwnd, connection_manager_property_.c_str()) &&
+      !IsWindowVisible(hwnd) &&
+      !FindWindowW(nullptr, connection_manager_tray_title_.c_str())) {
+    ShowWindow(hwnd, SW_SHOWMINNOACTIVE);
+  }
+}
+
 LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  if (message == WM_NCDESTROY && !connection_manager_property_.empty()) {
+    RemovePropW(hwnd, connection_manager_property_.c_str());
+  }
   // Give Flutter, including plugins, an opportunity to handle window messages.
   if (flutter_controller_) {
     std::optional<LRESULT> result =

@@ -128,7 +128,7 @@ class ServerModel with ChangeNotifier {
 
   List<Client> get clients => _clients;
 
-  bool get canMinimizeCm {
+  bool get canAutoHideCm {
     final connected = _clients.where((client) => !client.disconnected);
     return connected.isNotEmpty &&
         connected
@@ -530,7 +530,7 @@ class ServerModel with ChangeNotifier {
       if (_clients.isEmpty) {
         hideCmWindow();
       } else if (!hideCm) {
-        showCmWindow(minimize: isWindows && oldClientLenght == 0);
+        showCmWindow(autoHide: isWindows && oldClientLenght == 0);
       }
     }
     if (_clients.length != oldClientLenght) {
@@ -574,7 +574,7 @@ class ServerModel with ChangeNotifier {
         tabController.remove(index_disconnected);
       }
       if (desktopType == DesktopType.cm && !hideCm) {
-        showCmWindow(minimize: isWindows && client.authorized);
+        showCmWindow(autoHide: isWindows && client.authorized);
       }
       scrollToBottom();
       notifyListeners();
@@ -700,6 +700,9 @@ class ServerModel with ChangeNotifier {
       }
       parent.target?.invokeMethod("cancel_notification", client.id);
       client.authorized = true;
+      if (isWindows && desktopType == DesktopType.cm && !hideCm) {
+        showCmWindow(autoHide: true);
+      }
       notifyListeners();
     } else {
       bind.cmLoginRes(connId: client.id, res: res);

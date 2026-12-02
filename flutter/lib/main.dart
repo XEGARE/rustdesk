@@ -18,6 +18,7 @@ import 'package:flutter_hbb/desktop/screen/desktop_terminal_screen.dart';
 import 'package:flutter_hbb/desktop/widgets/refresh_wrapper.dart';
 import 'package:flutter_hbb/models/state_model.dart';
 import 'package:flutter_hbb/utils/multi_window_manager.dart';
+import 'package:flutter_hbb/utils/platform_channel.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:get/get.dart';
 import 'package:provider/provider.dart';
@@ -304,35 +305,31 @@ void runConnectionManagerScreen() async {
 bool _isCmReadyToShow = false;
 
 Future<void> showCmWindow(
-    {bool isStartup = false, bool minimize = false}) async {
+    {bool isStartup = false, bool autoHide = false}) async {
   if (isStartup) {
     WindowOptions windowOptions = getHiddenTitleBarWindowOptions(
         size: kConnectionManagerWindowSizeClosedChat, alwaysOnTop: true);
     await windowManager.waitUntilReadyToShow(windowOptions, null);
     bind.mainHideDock();
+    final serverModel = gFFI.serverModel;
+    final startHidden = isWindows && serverModel.canAutoHideCm;
     await Future.wait([
-      windowManager.show(),
-      if (!isWindows || !gFFI.serverModel.canMinimizeCm) windowManager.focus(),
+      if (!startHidden) windowManager.show(),
+      if (!startHidden) windowManager.focus(),
       windowManager.setOpacity(1)
     ]);
     // ensure initial window size to be changed
     await windowManager.setSizeAlignment(
         kConnectionManagerWindowSizeClosedChat, Alignment.topRight);
     _isCmReadyToShow = true;
-    if (isWindows && gFFI.serverModel.canMinimizeCm) {
-      await windowManager.minimize();
+    if (isWindows && serverModel.canAutoHideCm) {
+      await _autoHideWindowsCm();
+    } else if (startHidden) {
+      await windowOnTop(null);
     }
   } else if (_isCmReadyToShow) {
-    if (minimize && gFFI.serverModel.canMinimizeCm) {
-      if (await windowManager.getOpacity() != 1) {
-        await windowManager.setOpacity(1);
-      }
-      if (!await windowManager.isVisible()) {
-        await windowManager.show();
-      }
-      if (gFFI.serverModel.canMinimizeCm) {
-        await windowManager.minimize();
-      }
+    if (isWindows && autoHide && gFFI.serverModel.canAutoHideCm) {
+      await _autoHideWindowsCm();
       return;
     }
     if (await windowManager.getOpacity() != 1) {
@@ -342,8 +339,24 @@ Future<void> showCmWindow(
       await windowManager.setSizeAlignment(
           kConnectionManagerWindowSizeClosedChat, Alignment.topRight);
       windowOnTop(null);
+    } else if (isWindows && !await windowManager.isVisible()) {
+      await RdPlatformChannel.instance.restoreConnectionManagerWithoutTray();
     }
   }
+}
+
+Future<void> _autoHideWindowsCm() async {
+  final serverModel = gFFI.serverModel;
+  if (await windowManager.getOpacity() != 1) {
+    await windowManager.setOpacity(1);
+  }
+  if (serverModel.canAutoHideCm &&
+      await RdPlatformChannel.instance.hideConnectionManagerToTray()) {
+    if (!serverModel.canAutoHideCm) await windowOnTop(null);
+    return;
+  }
+  if (!await windowManager.isVisible()) await windowManager.show();
+  if (serverModel.canAutoHideCm) await windowManager.minimize();
 }
 
 hideCmWindow({bool isStartup = false}) async {

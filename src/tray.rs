@@ -1,6 +1,8 @@
 use crate::client::translate;
 #[cfg(windows)]
 use crate::ipc::Data;
+#[cfg(all(windows, feature = "flutter"))]
+use crate::platform::windows::cm_tray;
 #[cfg(windows)]
 use hbb_common::tokio;
 use hbb_common::{allow_err, log};
@@ -80,6 +82,17 @@ fn make_tray() -> hbb_common::ResultType<()> {
     } else {
         tray_menu.append_items(&[&open_i]).ok();
     }
+    #[cfg(all(windows, feature = "flutter"))]
+    let open_cm_i = {
+        let item = MenuItem::new(translate("Incoming connection".to_owned()), true, None);
+        match tray_menu.append(&item) {
+            Ok(()) => Some(item),
+            Err(err) => {
+                log::warn!("Failed to add connection manager to the tray menu: {err}");
+                None
+            }
+        }
+    };
     let tooltip = |count: usize| {
         if count == 0 {
             format!(
@@ -170,7 +183,15 @@ fn make_tray() -> hbb_common::ResultType<()> {
             }
             let tray = builder.build();
             match tray {
-                Ok(tray) => _tray_icon = Arc::new(Mutex::new(Some(tray))),
+                Ok(tray) => {
+                    #[cfg(all(windows, feature = "flutter"))]
+                    if open_cm_i.is_some() {
+                        if let Err(err) = cm_tray::register_tray_window(tray.window_handle() as _) {
+                            log::warn!("Failed to register the connection manager tray window: {err}");
+                        }
+                    }
+                    _tray_icon = Arc::new(Mutex::new(Some(tray)));
+                }
                 Err(err) => {
                     log::error!("Failed to create tray icon: {}", err);
                 }
@@ -188,6 +209,11 @@ fn make_tray() -> hbb_common::ResultType<()> {
         }
 
         if let Ok(event) = menu_channel.try_recv() {
+            #[cfg(all(windows, feature = "flutter"))]
+            if open_cm_i.as_ref().is_some_and(|item| event.id == item.id()) {
+                cm_tray::show_connection_manager();
+                return;
+            }
             if let Some(quit_i) = &quit_i {
                 if event.id == quit_i.id() {
                     /* failed in windows, seems no permission to check system process

@@ -100,6 +100,8 @@ use windows_service::{
 use winreg::{enums::*, RegKey};
 
 mod acl;
+#[cfg(feature = "flutter")]
+pub(crate) mod cm_tray;
 pub(crate) mod installer_files;
 mod installer_handoff;
 mod installer_shell;

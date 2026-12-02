@@ -5,6 +5,7 @@
 #include <flutter/flutter_view_controller.h>
 
 #include <memory>
+#include <string>
 
 #include "win32_window.h"
 
@@ -12,7 +13,8 @@
 class FlutterWindow : public Win32Window {
  public:
   // Creates a new FlutterWindow hosting a Flutter view running |project|.
-  explicit FlutterWindow(const flutter::DartProject& project);
+  FlutterWindow(const flutter::DartProject& project,
+                const std::wstring& connection_manager_app);
   virtual ~FlutterWindow();
 
  protected:
@@ -23,8 +25,13 @@ class FlutterWindow : public Win32Window {
                          LPARAM const lparam) noexcept override;
 
  private:
+  bool HideConnectionManagerToTray();
+  void RestoreConnectionManagerWithoutTray();
+
   // The project to run.
   flutter::DartProject project_;
+  const std::wstring connection_manager_property_;
+  const std::wstring connection_manager_tray_title_;
 
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;

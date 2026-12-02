@@ -26,6 +26,17 @@ class RdPlatformChannel {
     return result ?? false;
   }
 
+  Future<bool> hideConnectionManagerToTray() async {
+    return await _hostMethodChannel
+            .invokeMethod<bool>("hideConnectionManagerToTray") ??
+        false;
+  }
+
+  Future<void> restoreConnectionManagerWithoutTray() {
+    return _hostMethodChannel
+        .invokeMethod<void>("restoreConnectionManagerWithoutTray");
+  }
+
   /// Change the theme of the system window
   Future<void> changeSystemWindowTheme(SystemWindowTheme theme) {
     assert(isMacOS);
