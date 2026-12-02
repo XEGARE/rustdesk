@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common/shared_state.dart';
@@ -1014,8 +1015,26 @@ class _KeyHelpToolsState extends State<KeyHelpTools> {
 
   InputModel get inputModel => gFFI.inputModel;
 
+  void _tapStandaloneKey(String name) {
+    if (!inputModel.keyboardPerm ||
+        inputModel.isViewOnly ||
+        inputModel.isViewCamera) {
+      return;
+    }
+    bind.sessionInputKey(
+      sessionId: gFFI.sessionId,
+      name: name,
+      down: false,
+      press: true,
+      alt: false,
+      ctrl: false,
+      shift: false,
+      command: false,
+    );
+  }
+
   Widget wrap(String text, void Function() onPressed,
-      {bool? active, IconData? icon}) {
+      {bool? active, IconData? icon, String? standaloneKey}) {
     return TextButton(
         style: TextButton.styleFrom(
           minimumSize: Size(0, 0),
@@ -1032,7 +1051,12 @@ class _KeyHelpToolsState extends State<KeyHelpTools> {
             ? Icon(icon, size: 14, color: Colors.white)
             : Text(translate(text),
                 style: TextStyle(color: Colors.white, fontSize: 11)),
-        onPressed: onPressed);
+        onPressed: onPressed,
+        onLongPress: standaloneKey != null &&
+                !isWeb &&
+                defaultTargetPlatform == TargetPlatform.android
+            ? () => _tapStandaloneKey(standaloneKey)
+            : null);
   }
 
   _updateRect() {
@@ -1071,16 +1095,16 @@ class _KeyHelpToolsState extends State<KeyHelpTools> {
     final modifiers = <Widget>[
       wrap('Ctrl ', () {
         setState(() => inputModel.ctrl = !inputModel.ctrl);
-      }, active: inputModel.ctrl),
+      }, active: inputModel.ctrl, standaloneKey: 'VK_CONTROL'),
       wrap(' Alt ', () {
         setState(() => inputModel.alt = !inputModel.alt);
-      }, active: inputModel.alt),
+      }, active: inputModel.alt, standaloneKey: 'VK_MENU'),
       wrap('Shift', () {
         setState(() => inputModel.shift = !inputModel.shift);
-      }, active: inputModel.shift),
+      }, active: inputModel.shift, standaloneKey: 'VK_SHIFT'),
       wrap(isMac ? ' Cmd ' : ' Win ', () {
         setState(() => inputModel.command = !inputModel.command);
-      }, active: inputModel.command),
+      }, active: inputModel.command, standaloneKey: 'Meta'),
     ];
     final keys = <Widget>[
       wrap(
